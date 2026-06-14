@@ -1,0 +1,585 @@
+\documentclass[mathserif,spanish]{beamer}
+
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usefonttheme{professionalfonts}
+\usepackage[justification=centering]{caption}
+\usepackage{ragged2e}
+\usepackage{chngcntr}
+\usepackage[utf8]{inputenc}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{amsmath}
+\usepackage{url}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows, positioning, fit, backgrounds, calc}
+\usepackage{colortbl}
+\usepackage{xcolor}
+
+\mode<presentation> {
+  \usetheme{Frankfurt}
+  \usecolortheme{dolphin}
+  \setbeamertemplate{headline}{}
+  \setbeamertemplate{footline}[page number]
+  \setbeamertemplate{navigation symbols}{}
+}
+
+\definecolor{tecblue}{RGB}{0,75,135}
+\definecolor{tecgreen}{RGB}{0,130,60}
+\definecolor{lightblue}{RGB}{220,235,248}
+\definecolor{darkgray}{RGB}{60,60,60}
+
+\setbeamercolor{block title}{bg=tecblue, fg=white}
+\setbeamercolor{block body}{bg=lightblue, fg=darkgray}
+\setbeamercolor{alertblock title}{bg=tecgreen, fg=white}
+\setbeamercolor{alerted text}{fg=tecgreen}
+
+\title[Sistema de Riego Automático IoT]{Sistema de Riego Automático\\Edge-to-Cloud con ESP32 y ThingsBoard}
+\subtitle{E1: Propuesta y Diseño de Arquitectura --- Proyecto III}
+\author[Duarte R. \and Pérez G. \and Salazar K.]{Duarte Barrantes Ronald \and Pérez Ramírez Gabriel \and Salazar Martínez Katherine}
+\institute[ITCR]{
+  Tecnológico de Costa Rica\\
+  Escuela de Ingeniería Electrónica\\
+  Taller de Sistemas Embebidos --- I Semestre 2026\\
+  \medskip}
+\date{\today}
+
+\begin{document}
+
+% ─── PORTADA ────────────────────────────────
+\begin{frame}[plain]
+  \begin{center}
+    \includegraphics[height=2.2cm,keepaspectratio]{Imágenes/TEC}
+  \end{center}
+  \titlepage
+\end{frame}
+
+% ─── CONTENIDOS ─────────────────────────────
+\begin{frame}{Contenidos}
+  \tableofcontents
+\end{frame}
+
+% ════════════════════════════════════════════
+\section{Justificación y ODS}
+% ════════════════════════════════════════════
+
+% ─── FILMINA 3: ODS 2 único, Meta 2.4 ──────
+\begin{frame}{Problemática Nacional: Riego Agrícola en Costa Rica}
+  \begin{columns}[T]
+    \column{0.62\textwidth}
+      \begin{block}{Contexto costarricense}
+        \begin{itemize}\small
+          \item El riego representa el \textbf{61,98\%} del agua extraída en CR [1].
+          \item Guanacaste: estación seca de \textbf{diciembre a abril} ($\sim$5 meses) [2].
+          \item Métodos convencionales desperdician \textbf{$\geq$40\%} del agua aplicada [3].
+          \item Riego de precisión puede ahorrar \textbf{20\%--50\%} vs.\ convencional [4].
+        \end{itemize}
+      \end{block}
+      \vspace{0.05cm}
+      \begin{alertblock}{\centering ODS 2 --- Hambre Cero (ods.cr)}
+        \scriptsize\textbf{Meta 2.4:} Asegurar la sostenibilidad de los sistemas de producción de alimentos y aplicar \textbf{prácticas agrícolas resilientes} que aumenten la productividad y contribuyan al mantenimiento de los ecosistemas. Este sistema riega \textit{sólo} cuando el suelo lo necesita, reduciendo el desperdicio hídrico.
+      \end{alertblock}
+    \column{0.44\textwidth}
+      \begin{block}{¿Cómo el sistema mitiga el problema?}
+        \begin{enumerate}\small
+          \item Mide la humedad del suelo en tiempo real.
+          \item Activa la bomba \textit{solo} cuando el suelo está seco.
+          \item Envía telemetría a la nube para análisis histórico.
+          \item Permite ajustar el umbral de riego de forma remota.
+          \item Genera alertas automáticas ante suelo seco crítico.
+        \end{enumerate}
+      \end{block}
+  \end{columns}
+\end{frame}
+
+% ════════════════════════════════════════════
+\section{Requerimientos}
+% ════════════════════════════════════════════
+
+% ─── FILMINA 4: tabla con ODS 2 único ───────
+\begin{frame}{Matriz de Trazabilidad de Requerimientos}
+  \centering
+  \scalebox{0.70}{
+  \begin{tabular}{|p{0.7cm}|p{5.0cm}|p{4.2cm}|p{1.2cm}|p{1.4cm}|}
+    \hline
+    \rowcolor{tecblue}
+    \textcolor{white}{\textbf{ID}} &
+    \textcolor{white}{\textbf{Requerimiento Funcional}} &
+    \textcolor{white}{\textbf{Requerimiento No Funcional}} &
+    \textcolor{white}{\textbf{ODS}} &
+    \textcolor{white}{\textbf{Prior.}} \\
+    \hline
+    RF-1 & Medir humedad del suelo con sensor capacitivo & Periodo determinista $\leq$500\,ms & 2 & Alta \\
+    \hline
+    RF-2 & Medir temperatura y humedad del ambiente (DHT22) & Error $\leq$0.5\,°C, $\leq$2\,\%HR & 2 & Alta \\
+    \hline
+    RF-3 & Activar/desactivar la bomba de riego automáticamente & Latencia de actuación $\leq$100\,ms & 2 & Alta \\
+    \hline
+    RF-4 & Publicar telemetría JSON en ThingsBoard vía MQTT & Latencia de publicación $\leq$2\,s & 2 & Media \\
+    \hline
+    RF-5 & Recibir comandos RPC para control remoto (ON/OFF y umbral) & Respuesta RPC $\leq$1\,s & 2 & Media \\
+    \hline
+    RF-6 & Generar alarma cuando humedad del suelo $<$40\% & Notificación en ThingsBoard $<$5\,s & 2 & Media \\
+    \hline
+    RF-7 & Reconectarse a WiFi/MQTT sin necesidad de reiniciar & Reconexión asíncrona $<$60\,s & -- & Alta \\
+    \hline
+    RF-8 & Mostrar datos en dashboard con gauges e historial & Actualización en tiempo real & 2 & Baja \\
+    \hline
+  \end{tabular}}
+\end{frame}
+
+% ════════════════════════════════════════════
+\section{Casos de Uso y ConOps}
+% ════════════════════════════════════════════
+
+% ─── FILMINA 5: sin cambios ─────────────────
+\begin{frame}{Casos de Uso Principales}
+  \begin{columns}[T]
+    \column{0.40\textwidth}
+      \begin{block}{Actores}
+        \begin{itemize}\scriptsize
+          \item \textbf{ESP32/FreeRTOS}: sistema embebido
+          \item \textbf{Operador Remoto}: ThingsBoard web/móvil
+          \item \textbf{Motor de Reglas TB}: Rule Engine automático
+        \end{itemize}
+      \end{block}
+      \vspace{0.1cm}
+      \begin{block}{Casos de uso}
+        \begin{enumerate}\scriptsize
+          \item Monitorear variables en tiempo real
+          \item Activar/desactivar bomba automáticamente
+          \item Ejecutar comando RPC remoto
+          \item Generar alarma por suelo seco
+          \item Reconectarse a la red autónomamente
+        \end{enumerate}
+      \end{block}
+    \column{0.56\textwidth}
+      \centering
+      \begin{tikzpicture}[scale=0.72, every node/.style={scale=0.72},
+        uc/.style={ellipse, draw=tecblue, fill=lightblue,
+                   text width=2.4cm, align=center, font=\small},
+        act/.style={rectangle, draw=tecgreen, fill=green!10,
+                    text width=1.5cm, align=center, font=\small, minimum height=0.7cm,
+                    rounded corners=2pt}]
+        \node[act] (esp) at (0,0) {ESP32\\FreeRTOS};
+        \node[act] (op)  at (7,1) {Operador\\Remoto};
+        \node[act] (rule) at (7,-1.8) {Motor de\\Reglas TB};
+        \node[uc] (uc1) at (3.5, 2.5) {Monitorear variables};
+        \node[uc] (uc2) at (3.5, 0.8) {Controlar bomba};
+        \node[uc] (uc3) at (3.5,-0.8) {Ejecutar RPC};
+        \node[uc] (uc4) at (3.5,-2.5) {Generar alarma};
+        \draw (esp)--(uc1); \draw (esp)--(uc2); \draw (esp)--(uc3);
+        \draw (op)--(uc1); \draw (op)--(uc3);
+        \draw (rule)--(uc4);
+        \draw[dashed] (uc2)--(uc4);
+      \end{tikzpicture}
+  \end{columns}
+\end{frame}
+
+% ─── FILMINA 6: ConOps en carriles ──────────
+\begin{frame}{ConOps: Flujo de Datos Sensor $\rightarrow$ Nube}
+  \vspace{0.1cm}
+  \begin{center}
+  \begin{tikzpicture}[scale=0.80, every node/.style={scale=0.80},
+    sens/.style={rectangle, rounded corners=3pt, draw=tecblue, fill=lightblue,
+                 text width=1.9cm, align=center, minimum height=0.75cm, font=\scriptsize},
+    tsk/.style= {rectangle, rounded corners=3pt, draw=orange!80!black, fill=yellow!10,
+                 text width=1.9cm, align=center, minimum height=0.75cm, font=\scriptsize},
+    cld/.style= {rectangle, rounded corners=3pt, draw=tecgreen, fill=green!10,
+                 text width=1.9cm, align=center, minimum height=0.75cm, font=\scriptsize},
+    act/.style= {rectangle, rounded corners=3pt, draw=red!60!black, fill=red!10,
+                 text width=1.7cm, align=center, minimum height=0.75cm, font=\scriptsize},
+    fblue/.style={->, thick, color=tecblue},
+    forg/.style= {->, thick, color=orange!80!black},
+    fgrn/.style= {->, thick, dashed, color=tecgreen}]
+
+    %% Etiquetas de carril (lado izquierdo)
+    \node[font=\tiny\bfseries, color=tecblue]         at (-1.0, 3.5) {SENSORES};
+    \node[font=\tiny\bfseries, color=orange!80!black] at (-1.0, 2.0) {CONTROL};
+    \node[font=\tiny\bfseries, color=tecgreen]        at (-1.0, 0.5) {NUBE};
+
+    %% Líneas separadoras de carril
+    \draw[densely dotted, color=gray!40] (-0.2,1.25) -- (9.8,1.25);
+    \draw[densely dotted, color=gray!40] (-0.2,2.75) -- (9.8,2.75);
+
+    %% CARRIL SENSORES
+    \node[sens] (hum) at (1.3, 3.5) {Sensor\\humedad suelo};
+    \node[sens] (dht) at (3.9, 3.5) {DHT22\\T°/HR amb.};
+
+    %% CARRIL CONTROL (tareas FreeRTOS, independiente de la red)
+    \node[tsk]  (ta)  at (1.3, 2.0) {Tarea A\\Lee sensores};
+    \node[tsk]  (tb)  at (5.2, 2.0) {Tarea B\\Evalúa umbral};
+    \node[act]  (rel) at (8.3, 2.0) {Bomba\\ON / OFF};
+
+    %% CARRIL NUBE
+    \node[tsk]  (tc)  at (3.9, 0.5) {Tarea C\\Envía datos};
+    \node[cld]  (mq)  at (6.5, 0.5) {MQTT\\ThingsBoard};
+    \node[cld]  (al)  at (9.1, 0.5) {Alarma si\\hum $<$40\%};
+
+    %% Sensores → Tarea A
+    \draw[fblue] (hum.south) -- ++(0,-0.35) -| (ta.north);
+    \draw[fblue] (dht.south) -- ++(0,-0.35) -| (ta.north);
+
+    %% Tarea A → dos destinos: explicamos con bifurcación clara
+    %% Primero un nodo intermedio "fork"
+    \coordinate (fork) at (2.6, 2.0);
+    \draw[forg] (ta) -- (fork);
+    %% Fork → Tarea B (control, hacia la derecha en el mismo carril)
+    \draw[forg] (fork) -- node[above,font=\tiny]{(1) control} (tb);
+    \draw[forg] (tb) -- node[above,font=\tiny]{activa} (rel);
+    %% Fork → Tarea C (baja al carril nube)
+    \draw[fblue] (fork) -- ++(0,-0.7) -- node[below,font=\tiny]{(2) cola} ++(1.3,0) -- (tc.west);
+
+    %% Tarea C → MQTT → Alarma
+    \draw[fgrn] (tc) -- node[above,font=\tiny]{JSON} (mq);
+    \draw[fgrn] (mq) -- node[above,font=\tiny]{regla} (al);
+
+    %% RPC: ThingsBoard → Tarea B — flecha por encima de todos los carriles
+    \node[font=\tiny, color=tecgreen] (rpclbl) at (7.0, 4.6)
+      {RPC: cambio de umbral};
+    \draw[fgrn] (mq.north) -- ++(0,2.6) -- (rpclbl.east);
+    \draw[fgrn] (rpclbl.west) -- ++(-1.8,0) -- (tb.north);
+
+  \end{tikzpicture}
+  \end{center}
+  \vspace{0.05cm}
+  \begin{block}{\small Principio clave}
+    \scriptsize La Tarea A bifurca hacia \textbf{(1)} la Tarea B para el \textcolor{orange!80!black}{\textbf{control local}} de la bomba, y \textbf{(2)} la Tarea C para enviar \textcolor{tecgreen}{\textbf{telemetría a la nube}}. Ambos flujos son independientes: si se pierde la red, el control de la bomba sigue operando.
+  \end{block}
+\end{frame}
+
+% ════════════════════════════════════════════
+\section{Modelado BDD e IBD}
+% ════════════════════════════════════════════
+
+% ─── FILMINA 7: sin cambios (BDD) ───────────
+\begin{frame}{BDD: Diagrama de Definición de Bloques}
+  \begin{center}
+  \begin{tikzpicture}[
+    scale=0.62, every node/.style={scale=0.62},
+    bdd/.style={rectangle, draw=tecblue, fill=lightblue,
+                text width=2.8cm, align=center, font=\small,
+                minimum height=0.9cm, rounded corners=2pt},
+    sub/.style={rectangle, draw=tecblue!70, fill=white,
+                text width=2.2cm, align=center, font=\scriptsize,
+                minimum height=0.75cm, rounded corners=2pt},
+    arr/.style={->, thick, color=tecblue}]
+ 
+    \node[bdd, fill=tecblue, text=white, text width=4.8cm]
+      (sys) at (8.8, 7.2) {\textbf{Sistema de Riego Autom\'atico IoT}};
+ 
+    \node[bdd] (hw)    at ( 2.8, 5.2) {Hardware (Edge)};
+    \node[bdd] (sw)    at ( 8.8, 5.2) {Software FreeRTOS};
+    \node[bdd] (cloud) at (15.2, 5.2) {Cloud ThingsBoard};
+ 
+    \node[sub] (esp)  at (1.4, 3.4) {ESP32\\Xtensa LX6};
+    \node[sub] (dht)  at (4.2, 3.4) {DHT22\\T\textdegree/Humedad};
+    \node[sub] (pot)  at (1.4, 1.8) {Sensor\\Humedad Suelo};
+    \node[sub] (rele) at (4.2, 1.8) {Rel\'e + LED\\Actuador};
+ 
+    \node[sub] (ta)  at ( 7.0, 3.4) {Tarea A\\Sensado};
+    \node[sub] (tc)  at (10.6, 3.4) {Tarea C\\Comms/MQTT};
+    \node[sub] (tb)  at ( 7.0, 1.8) {Tarea B\\Control};
+    \node[sub] (wm)  at (10.6, 1.8) {WiFiMonitor\\Reconexi\'on};
+ 
+    \node[sub] (mqtt) at (14.0, 3.4) {Broker MQTT};
+    \node[sub] (dash) at (16.8, 3.4) {Dashboard\\+ Alarmas};
+ 
+    \draw[arr] (sys) -- (hw); \draw[arr] (sys) -- (sw); \draw[arr] (sys) -- (cloud);
+ 
+    %% Hardware fila superior: bajan directo desde hw
+    \draw[arr] (hw.south) -- ++(0,-0.6) -| (esp.north);
+    \draw[arr] (hw.south) -- ++(0,-0.6) -| (dht.north);
+    %% Hardware fila inferior: bajan desde hw hasta y=0.9 (por DEBAJO de pot y rele) y suben
+    \draw[arr] (hw.south) -- ++(0,-0.6) -- (2.8,4.6)
+               -- (0.0,4.6) -- (0.0,0.9) -- (pot.south |- 0,0.9) -- (pot.south);
+    \draw[arr] (hw.south) -- ++(0,-0.6) -- (2.8,4.6)
+               -- (5.6,4.6) -- (5.6,0.9) -- (rele.south |- 0,0.9) -- (rele.south);
+ 
+    %% Software fila superior: bajan directo desde sw
+    \draw[arr] (sw.south) -- ++(0,-0.6) -| (ta.north);
+    \draw[arr] (sw.south) -- ++(0,-0.6) -| (tc.north);
+    %% Software fila inferior: bajan desde sw hasta y=0.9 y suben
+    \draw[arr] (sw.south) -- ++(0,-0.6) -- (8.8,4.6)
+               -- (5.7,4.6) -- (5.7,0.9) -- (tb.south |- 0,0.9) -- (tb.south);
+    \draw[arr] (sw.south) -- ++(0,-0.6) -- (8.8,4.6)
+               -- (11.9,4.6) -- (11.9,0.9) -- (wm.south |- 0,0.9) -- (wm.south);
+    \draw[arr] (cloud.south) -- ++(0,-0.6) -| (mqtt.north);
+    \draw[arr] (cloud.south) -- ++(0,-0.6) -| (dash.north);
+  \end{tikzpicture}
+  \end{center}
+\end{frame}
+
+
+% ─── FILMINA 8: IBD corregido ───────────────
+\begin{frame}{IBD: Diagrama de Bloques Internos}
+  \vspace{0.1cm}
+  \begin{center}
+  \begin{tikzpicture}[
+    scale=0.80, every node/.style={scale=0.80},
+    sensor/.style={rectangle, draw=tecblue, fill=lightblue, rounded corners=2pt,
+                   text width=1.9cm, align=center, font=\scriptsize, minimum height=0.75cm},
+    tarea/.style= {rectangle, draw=orange!80!black, fill=yellow!10, rounded corners=2pt,
+                   text width=1.9cm, align=center, font=\scriptsize, minimum height=0.75cm},
+    hw/.style=    {rectangle, draw=tecblue, fill=lightblue, rounded corners=2pt,
+                   text width=1.7cm, align=center, font=\scriptsize, minimum height=0.75cm},
+    prim/.style=  {rectangle, draw=tecgreen, fill=green!10, rounded corners=2pt,
+                   text width=1.7cm, align=center, font=\scriptsize, minimum height=0.65cm},
+    fdata/.style= {->, thick, color=tecblue},
+    frpc/.style=  {->, thick, dashed, color=tecgreen}]
+
+    %% Sensores
+    \node[sensor] (hum)  at (0.0, 3.0) {Sensor\\Humedad\\GPIO34 (ADC)};
+    \node[sensor] (dht)  at (0.0, 1.5) {DHT22\\GPIO4\\(1-Wire)};
+    \node[tarea]  (ta)   at (3.0, 2.25){Tarea A\\(Alta Prior.)\\\scriptsize\textit{SensorTask}};
+    \node[tarea]  (tb)   at (6.0, 2.25){Tarea B\\(Media Prior.)\\\scriptsize\textit{ControlTask}};
+    \node[hw]     (rele) at (9.0, 2.25){Relé/LED\\GPIO26};
+
+    \node[prim]   (q)    at (4.5, 0.4) {Queue\\xTelemetry};
+    \node[tarea]  (tc)   at (7.5, 0.4) {Tarea C\\(Baja Prior.)\\\scriptsize\textit{MQTTTask}};
+    \node[hw]     (mqtt) at (10.2,0.4) {MQTT\\Broker};
+
+    %% Sensores → Tarea A (usando coordenadas explícitas)
+    \draw[fdata] (hum.east) -- ($(ta.west)+(0,+0.25)$)
+      node[midway, above, font=\tiny]{ADC};
+    \draw[fdata] (dht.east) -- ($(ta.west)+(0,-0.25)$)
+      node[midway, below, font=\tiny]{1-Wire};
+
+    %% Tarea A → Tarea B → Relé
+    \draw[fdata] (ta) -- node[above,font=\tiny]{datos} (tb);
+    \draw[fdata] (tb) -- node[above,font=\tiny]{GPIO} (rele);
+
+    %% Tarea A → Queue → Tarea C → MQTT
+    \draw[fdata] (ta.south) -- ++(0,-0.5) -| (q.north)
+      node[near end, right, font=\tiny]{encola};
+    \draw[fdata] (q) -- node[above,font=\tiny]{dequeue} (tc);
+    \draw[fdata] (tc) -- node[above,font=\tiny]{JSON} (mqtt);
+
+    %% RPC: MQTT → Tarea B (rodea por arriba, evitando los nodos)
+    \draw[frpc] (mqtt.north) -- ++(0, 0.6)
+      -- ($(tb.north)+(0,0.6)$)
+      -- node[above, font=\tiny, color=tecgreen]{RPC: cambio umbral} ($(tb.north)+(0,0.6)$)
+      -- (tb.north);
+
+  \end{tikzpicture}
+  \end{center}
+  \vspace{0.05cm}
+  \begin{columns}
+    \column{0.55\textwidth}
+    \begin{block}{\small ¿Por qué la Tarea A lee los sensores?}
+      \scriptsize Es la tarea de \textbf{más alta prioridad} (Prior. 5). Esto garantiza que el muestreo ocurra de forma \textbf{determinista cada 500 ms}, independientemente de la carga del sistema. Una tarea de menor prioridad podría retrasarse si el procesador está ocupado.
+    \end{block}
+    \column{0.42\textwidth}
+    \begin{block}{\small ¿Qué es la Queue?}
+      \scriptsize Es un buzón de mensajes entre tareas. La Tarea A \textit{deposita} los datos ahí; la Tarea C los \textit{recoge} cuando está lista para enviarlos. Así ambas tareas nunca se bloquean entre sí.
+    \end{block}
+  \end{columns}
+\end{frame}
+
+% ════════════════════════════════════════════
+\section{Arquitectura FreeRTOS}
+% ════════════════════════════════════════════
+
+% ─── FILMINA 9: Stack explicado ─────────────
+\begin{frame}{Arquitectura de Tareas FreeRTOS}
+  \vspace{0.05cm}
+  \begin{center}
+  \scalebox{0.68}{
+  \begin{tabular}{|c|p{2.8cm}|p{3.5cm}|p{2.5cm}|p{2.8cm}|}
+    \hline
+    \rowcolor{tecblue}
+    \textcolor{white}{\textbf{Prior.}} &
+    \textcolor{white}{\textbf{Tarea}} &
+    \textcolor{white}{\textbf{Función}} &
+    \textcolor{white}{\textbf{Periodo / Trigger}} &
+    \textcolor{white}{\textbf{Memoria reservada}} \\
+    \hline
+    \cellcolor{red!30}\textbf{5 (Crítica)} & SensorTask (Tarea A) & Lee sensor de humedad y DHT22; deposita datos en la cola & Cada 500 ms exactos & 2048 palabras de 32 bits \\
+    \hline
+    \cellcolor{orange!40}\textbf{4 (Alta)} & WiFiMonitor & Detecta caída de red y reconecta WiFi + MQTT & Al detectar desconexión & 2048 palabras de 32 bits \\
+    \hline
+    \cellcolor{yellow!60}\textbf{3 (Media)} & ControlTask (Tarea B) & Compara humedad con umbral (40\%) y activa o apaga la bomba; ejecuta comandos RPC & Al recibir datos o RPC & 1536 palabras de 32 bits \\
+    \hline
+    \cellcolor{blue!20}\textbf{2 (Baja)} & MQTTTask (Tarea C) & Toma datos de la cola y los envía a ThingsBoard via MQTT en formato JSON & Cada 5 s o al haber dato & 4096 palabras de 32 bits \\
+    \hline
+    \cellcolor{gray!20}\textbf{1 (Idle)} & Idle Task (FreeRTOS) & Se ejecuta cuando ninguna otra tarea está activa; reduce consumo energético & Automática & 512 palabras de 32 bits \\
+    \hline
+  \end{tabular}}
+  \end{center}
+  \vspace{0.1cm}
+\end{frame}
+
+% ─── FILMINA 10: sin "Prueba de resiliencia", diagrama de estados corregido ──
+\begin{frame}{Tolerancia a Fallos de Red}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+      \begin{block}{Estrategia de reconexión asíncrona}
+        \begin{itemize}\small
+          \item WiFiMonitor corre en tarea \textbf{separada} (prioridad 4).
+          \item Al perder la señal: Tarea A (prior. 5) y Tarea B (prior. 3) \textbf{siguen operando} sin interrupciones --- la bomba sigue respondiendo al suelo.
+          \item Tarea C detecta que el broker MQTT no responde y activa una bandera en el EventGroup.
+          \item WiFiMonitor toma esa bandera y reintenta la conexión de forma asíncrona, sin bloquear al sistema.
+        \end{itemize}
+      \end{block}
+    \column{0.41\textwidth}
+      \begin{block}{Diagrama de estados de red}
+        \centering\vspace{0.15cm}
+        \begin{tikzpicture}[scale=0.78, every node/.style={scale=0.78},
+          st/.style={rectangle, rounded corners=4pt, draw=tecblue, fill=lightblue,
+                     font=\scriptsize, minimum width=2.0cm, minimum height=0.65cm, align=center},
+          ar/.style={->, thick, color=tecblue}]
+          \node[st] (c) at (1.0,  3.2) {CONECTADO};
+          \node[st] (d) at (1.0,  1.6) {DESCONECT.};
+          \node[st] (r) at (1.0,  0.0) {RECONECT.};
+          %% Fallo: CONECTADO → DESCONECTADO
+          \draw[ar] (c.south) -- node[right,font=\tiny]{fallo} (d.north);
+          %% Intento: DESCONECTADO → RECONECTANDO
+          \draw[ar] (d.south) -- node[right,font=\tiny]{intenta} (r.north);
+          %% Éxito: RECONECTANDO → CONECTADO (arco por la izquierda)
+          \draw[ar] (r.west) -- ++(-0.6,0) -- node[left,font=\tiny]{éxito} ++(0,3.2) -- (c.west);
+          %% Fallo de reconexión: RECONECTANDO → DESCONECTADO (arco por la derecha)
+          \draw[ar, color=red!70] (r.east) -- ++(0.6,0)
+            -- node[right,font=\tiny,color=red!70]{fallo} ++(0,1.6) -- (d.east);
+        \end{tikzpicture}
+        \vspace{0.1cm}
+      \end{block}
+  \end{columns}
+\end{frame}
+
+% ════════════════════════════════════════════
+\section{Hardware y Red}
+% ════════════════════════════════════════════
+
+% ─── FILMINA 11: potenciómetro aclarado ─────
+\begin{frame}{Componentes de Hardware (Edge)}
+  \begin{columns}[T]
+    \column{0.6\textwidth}
+      \begin{block}{ESP32 --- SoC Tensilica Xtensa LX6}
+        \begin{itemize}\small
+          \item Doble núcleo a 240 MHz.
+          \item WiFi 802.11 b/g/n integrado.
+          \item ADC de 12 bits (4096 niveles).
+          \item GPIO, I2C, SPI, UART.
+        \end{itemize}
+      \end{block}
+      \vspace{0.1cm}
+      \begin{block}{Sensores}
+        \begin{itemize}\small
+          \item \textbf{Sensor capacitivo de humedad de suelo (GPIO34)}: mide qué tan húmedo está el suelo. Devuelve una señal analógica leída por el ADC del ESP32.
+          \item \textbf{DHT22 (GPIO4)}: mide temperatura ($-40$ a $80$\,°C) y humedad del \textbf{ambiente} (0--100\,\%HR).
+        \end{itemize}
+      \end{block}
+      
+    \column{0.44\textwidth}
+      \vspace{0.3cm}
+      \begin{center}
+      \begin{tikzpicture}[scale=0.80, every node/.style={scale=0.80},
+        chip/.style={rectangle, draw=tecblue, fill=lightblue,
+                     text width=2.3cm, align=center, font=\scriptsize, minimum height=1.1cm},
+        per/.style={rectangle, draw=tecblue!60, fill=white,
+                    text width=1.8cm, align=center, font=\scriptsize, minimum height=0.55cm},
+        a/.style={<->, thick, color=tecblue}]
+        \node[chip] (esp) at (2.2, 2) {\textbf{ESP32}\\Xtensa LX6\\240\,MHz};
+        \node[per]  (hum) at (0,   3.6) {Sensor\\Humedad\\GPIO34};
+        \node[per]  (dht) at (4.4, 3.6) {DHT22\\GPIO4};
+        \node[per]  (rele) at (0,  0.4) {Relé+LED\\GPIO26};
+        \node[per]  (wifi) at (4.4, 0.4) {WiFi\\802.11};
+        \draw[a] (esp.north west) -- (hum.south east);
+        \draw[a] (esp.north east) -- (dht.south west);
+        \draw[a] (esp.south west) -- (rele.north east);
+        \draw[->, thick, color=tecgreen] (esp.south east) -- (wifi.north west)
+          node[midway, right, font=\tiny, color=tecgreen]{MQTT};
+      \end{tikzpicture}
+      \end{center}
+
+      \begin{block}{Actuador}
+        \small\textbf{Relé + LED (GPIO26)}: controla la electroválvula de la bomba. El LED indica visualmente si la bomba está encendida o apagada.
+      \end{block}
+      
+  \end{columns}
+\end{frame}
+
+
+% ════════════════════════════════════════════
+\section{Dashboard}
+% ════════════════════════════════════════════
+
+% ─── FILMINA 13: sin cambios ─────────────────
+\begin{frame}{Dashboard ThingsBoard --- Prototipo}
+  \begin{columns}[T]
+    \column{0.44\textwidth}
+      \begin{block}{Widgets y variables críticas}
+        \begin{enumerate}\scriptsize
+          \item Gauge: Humedad suelo (0--100\%)\\
+                \hspace{0.3cm}\textit{Umbral alerta: 40\%}
+          \item Gauge: Temperatura ambiente
+          \item Gauge: Humedad ambiente
+          \item Value card: Estado bomba (\texttt{true}/\texttt{false})
+          \item Alarm widget: historial \texttt{SueloSecoAlarm}
+          \item RPC button: control ON/OFF manual
+          \item Time-series: historial de humedad
+        \end{enumerate}
+      \end{block}
+    \column{0.52\textwidth}
+      \vspace{0.2cm}
+      \begin{center}
+        \includegraphics[width=\textwidth,keepaspectratio]{Imágenes/dashboard}\\
+        \vspace{0.1cm}
+        \scriptsize\textit{Dashboard actual: 3 gauges (humedad suelo, temperatura, humedad amb.) y estado de la bomba de agua.}
+      \end{center}
+  \end{columns}
+\end{frame}
+
+% ─── REFERENCIAS ─────────────────────────────
+\begin{frame}[allowframebreaks]{Referencias}
+  \begin{thebibliography}{9}
+  \setbeamertemplate{bibliography item}[text]
+
+  \bibitem{pen2024}
+    Vargas González, M.F. (2024).
+    \textit{Uso y gestión de los recursos hídricos en Costa Rica: tendencias e impactos para el ambiente y el desarrollo humano sostenible}.
+    Investigación para el Informe Estado de la Nación 2024. CONARE-PEN. ISBN 978-9930-636-48-0.
+    Dato citado: ``el riego representa un 2.101,64 millón de m3 (61,98\%)'', p.~15, fuente: Dirección de Agua, MINAE 2024.
+    \url{https://repositorio.conare.ac.cr/server/api/core/bitstreams/1e574caa-a2bb-4aca-8350-c0fa00a4ae9c/content}
+
+  \bibitem{wiki2024}
+    Wikipedia (2024). \textit{Clima de Costa Rica}.
+    ``La época seca va desde diciembre hasta abril''.
+    \url{https://es.wikipedia.org/wiki/Clima_de_Costa_Rica}
+
+  \bibitem{fao_irrigation}
+    FAO. \textit{Irrigation Water Management: Training Manual No.\ 1}, Cap.~1: The practice of irrigation.
+    ``A relatively safe estimate is that 40 percent or more of the water diverted for irrigation is wasted at the farm level.''
+    \url{https://www.fao.org/4/t0231e/t0231e03.htm}
+
+  \bibitem{icarda_geopard}
+    ICARDA, citado en Farjad, M.\ / GeoPard Agriculture (2023).
+    \textit{Role of Precision Irrigation Methods in Modern Farming}.
+    ``Micro-sprinkler irrigation systems can achieve water savings ranging from 20\% to 50\%.''
+    \url{https://geopard.tech/blog/role-of-precision-irrigation-methods-in-modern-farming/}
+
+  \bibitem{ods2}
+    Sistema de Naciones Unidas en Costa Rica (2024).
+    \textit{ODS 2 --- Hambre Cero: Metas e indicadores para Costa Rica}.
+    Meta 2.4: Sistemas de producción alimentaria sostenible.
+    \url{https://ods.cr/es/objetivo/objetivo-2}
+
+  \bibitem{freertos}
+    FreeRTOS.org (2024).
+    \textit{FreeRTOS Reference Manual: Tasks, Queues, Semaphores and Mutexes}.
+    \url{https://www.freertos.org/Documentation/RTOS_book.html}
+
+  \bibitem{thingsboard}
+    ThingsBoard Inc.\ (2024).
+    \textit{ThingsBoard IoT Platform Documentation: MQTT Device API, Rule Engine, Server-side RPC}.
+    \url{https://thingsboard.io/docs/}
+
+  \bibitem{esp32}
+    Espressif Systems (2024).
+    \textit{ESP32 Technical Reference Manual v5.3}.
+    \url{https://www.espressif.com/sites/default/files/documentation/esp32_technical_reference_manual_en.pdf}
+
+  \end{thebibliography}
+\end{frame}
+
+\end{document}
