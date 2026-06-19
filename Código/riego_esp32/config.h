@@ -21,9 +21,9 @@
 // Obtener el Access Token del dispositivo en ThingsBoard:
 // Devices → tu dispositivo → Copy Access Token
 // ------------------------------------------------------------
-#define TB_HOST         "thingsboard.cloud"   // o tu servidor TB
+#define TB_HOST         "thingsboard.cloud"     // servidor real administrado por Persona C
 #define TB_PORT         1883                     // puerto MQTT estándar
-#define TB_TOKEN        "jHC1UZH91m9VL7vjqiM8"  // token del dispositivo
+#define TB_TOKEN        "4n3cm8x9mfr2uj41l199"  // token del dispositivo ESP32_Riego (Persona C)
 
 // ------------------------------------------------------------
 // Pines de hardware
