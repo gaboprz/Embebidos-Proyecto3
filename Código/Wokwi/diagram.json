@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "author": "Persona B — Taller Sistemas Embebidos TEC 2026",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "wokwi-esp32-devkit-v1",
+      "id": "esp",
+      "top": 100,
+      "left": 300,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "pot1",
+      "top": 0,
+      "left": 0,
+      "attrs": { "label": "Humedad Suelo" }
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "pot2",
+      "top": 150,
+      "left": 0,
+      "attrs": { "label": "Temperatura" }
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "pot3",
+      "top": 300,
+      "left": 0,
+      "attrs": { "label": "Humedad Ambiental" }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led1",
+      "top": 100,
+      "left": 700,
+      "attrs": { "color": "blue", "label": "Bomba" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": 100,
+      "left": 650,
+      "attrs": { "value": "220" }
+    }
+  ],
+  "connections": [
+    ["pot1:SIG", "esp:D34",  "green",  ["v0"]],
+    ["pot1:VCC", "esp:3V3",  "red",    ["v0"]],
+    ["pot1:GND", "esp:GND.1","black",  ["v0"]],
+
+    ["pot2:SIG", "esp:D35",  "orange", ["v0"]],
+    ["pot2:VCC", "esp:3V3",  "red",    ["v0"]],
+    ["pot2:GND", "esp:GND.1","black",  ["v0"]],
+
+    ["pot3:SIG", "esp:D32",  "purple", ["v0"]],
+    ["pot3:VCC", "esp:3V3",  "red",    ["v0"]],
+    ["pot3:GND", "esp:GND.1","black",  ["v0"]],
+
+    ["esp:D2",  "r1:1",      "yellow", ["v0"]],
+    ["r1:2",    "led1:A",    "yellow", ["v0"]],
+    ["led1:C",  "esp:GND.2", "black",  ["v0"]]
+  ],
+  "dependencies": {},
+  "serialMonitor": {
+    "display": "always",
+    "collapse": false
+  }
+}
